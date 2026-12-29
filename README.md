@@ -99,8 +99,14 @@ observation noise decreases from 150 to 20. Importantly, the template is continu
 updated with the state of the optimal particle.
 
 <div style="text-align:center">
-  <img src="./Particle_Filter_for_Object_Tracking/output/pres_debate_tracking.gif">
-  <p style="font-size: 14px; color: #777;">Particle filter for tracking Mitt Romney's head position.</p>
+  <img src="./Particle_Filter_for_Object_Tracking/output/pres_debate_tracking.gif"
+       alt="A particle filter tracking Mitt Romney's face during a presidential debate"
+       width="100%">
+  <p style="font-size: 14px; color: #777;">
+    Yellow dots represent particle centers. The green bounding box indicates
+    the estimated face position and size. The upper-left corner shows the
+    adaptive template.
+  </p>
 </div>
 
 #### [Reconstruction of 3D Models from Object Silhouettes](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/Reconstruction_of_3D_Models_from_Object_Silhouettes/Reconstruction_of_3D_Models_from_Object_Silhouettes.html):
