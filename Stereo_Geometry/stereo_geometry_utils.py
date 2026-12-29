@@ -12,31 +12,33 @@ rainbow_colors = [
 
 
 def compute_epiline_y_coord(normal, x_coord):
-    # normal: 3xN
-    a = normal[0, :] / normal[2, :]
-    b = normal[1, :] / normal[2, :]
-    c = normal[2, :] / normal[2, :]
-
-    return (-1 * c - a * x_coord) / b
+    """Solve ax + by + c = 0 for y. A vertical line has no unique y."""
+    a, b, c = normal
+    return np.divide(-(a * x_coord + c), b, out=np.full(b.shape, np.nan), where=b != 0)
 
 
 def compute_epiline_x_coord(normal, y_coord):
-    # normal: 3xN
-    a = normal[0, :] / normal[2, :]
-    b = normal[1, :] / normal[2, :]
-    c = normal[2, :] / normal[2, :]
-    return (-1 * c - b * y_coord) / a
+    """Solve ax + by + c = 0 for x. A horizontal line has no unique x."""
+    a, b, c = normal
+    return np.divide(-(b * y_coord + c), a, out=np.full(a.shape, np.nan), where=a != 0)
 
 
 def get_epipolar_line(fundamenta_matrix, left_point, right_image):
-    n_pts = left_point.shape[1]
-    height, width, _ = right_image.shape
-    epiline = np.dot(fundamenta_matrix, left_point)
-    # epiline = epiline / epiline[2, :] does this line matter?
+    """Span the image left to right for shallow lines and top to bottom for steep ones."""
+    height, width = right_image.shape[:2]
+    lines = fundamenta_matrix @ left_point
+    a, b, _ = lines
+    # Solve for the coordinate with the larger coefficient to avoid tiny divisors.
+    shallow = np.abs(b) >= np.abs(a)
+    x1, y1, x2, y2 = np.zeros((4, lines.shape[1]))
+    x2[shallow] = width - 1
+    y1[shallow] = compute_epiline_y_coord(lines[:, shallow], 0)
+    y2[shallow] = compute_epiline_y_coord(lines[:, shallow], width - 1)
 
-    y1 = compute_epiline_y_coord(normal=epiline, x_coord=0)
-    y2 = compute_epiline_y_coord(normal=epiline, x_coord=width)
-    return np.zeros(n_pts), y1, width * np.ones(n_pts), y2
+    y2[~shallow] = height - 1
+    x1[~shallow] = compute_epiline_x_coord(lines[:, ~shallow], 0)
+    x2[~shallow] = compute_epiline_x_coord(lines[:, ~shallow], height - 1)
+    return x1, y1, x2, y2
 
 
 def read_keypoints(file: str):
@@ -118,45 +120,34 @@ def average_distance_to_origin(points):
 
 
 def plot_line(im, x1, y1, x2, y2, colour):
-    """
-    Plots a line on a rgb image stored as a numpy array
+    """Draw the visible part of a line segment on the RGB image in place."""
+    if not np.isfinite([x1, y1, x2, y2]).all():
+        return
 
-    Args:
-        im: 3D numpy array containing the image values. It may be stored as
-            uint8 or float32.
-        x1, y1, x2, y2: integer coordinates of the line endpoints
-        colour: list of length 3 giving the colour used for the plotted line
-            (ie [r, g, b])
+    # For steep lines, swap axes so we always sample along the longer dimension.
+    if abs(y2 - y1) > abs(x2 - x1):
+        im = im.swapaxes(0, 1)
+        x1, y1, x2, y2 = y1, x1, y2, x2
+    if x1 > x2:
+        x1, y1, x2, y2 = x2, y2, x1, y1
 
-    Returns:
-        a copy of the input numpy array, with the plotted lines on it. It means
-        that the intensities of pixels located on the plotted line are changed.
-    """
-    # colour points of the line pixel by pixel. Loop over x or y, depending on
-    # the biggest dimension.
-    if np.abs(x2 - x1) >= np.abs(y2 - y1):
-        n = np.abs(x2 - x1)
-        for i in range(int(n + 1)):
-            x = int(x1 + i * (x2 - x1) / n)
-            y = int(np.round(y1 + i * (y2 - y1) / n))
-            try:
-                im[y, x] = colour
-            except IndexError:
-                pass
+    height, width = im.shape[:2]
+    start, stop = max(0, round(x1)), min(width - 1, round(x2))
+    if start > stop:
+        return
+    x = np.arange(start, stop + 1)
+    if x1 == x2:
+        y = np.full(x.shape, y1)
     else:
-        n = np.abs(y2 - y1)
-        for i in range(int(n + 1)):
-            y = int(y1 + i * (y2 - y1) / n)
-            x = int(np.round(x1 + i * (x2 - x1) / n))
-            try:
-                im[y, x] = colour
-            except IndexError:
-                pass
+        y = np.interp(x, [x1, x2], [y1, y2])
+    y = np.rint(y)
+    inside = (y >= 0) & (y < height)
+    im[y[inside].astype(int), x[inside]] = colour
 
 
 def draw_epipolar_line_in_image(left_points, right_image, fundamental_matrix):
+    """Return a copy of the target image with one epipolar line per source point."""
     ret = right_image.copy()
-    # Draw epipolar line of the `point` in the `image` by using fundamental_matrix
     assert fundamental_matrix.shape == (3, 3)
     assert left_points.shape[0] == 3
     n_pts = left_points.shape[1]
