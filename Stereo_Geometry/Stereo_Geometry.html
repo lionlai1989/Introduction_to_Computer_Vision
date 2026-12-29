@@ -7803,15 +7803,46 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="Stereo-Geometry">Stereo Geometry<a class="anchor-link" href="#Stereo-Geometry">¶</a></h1><h2 id="1.-Introduction">1. Introduction<a class="anchor-link" href="#1.-Introduction">¶</a></h2><p>A marker appears at pixel $(602,187)$ in the left photograph. Where should we
-look for it in the right photograph? We could search the entire image, but the
-geometry of the two cameras restricts the search to a line.</p>
-<p>We will calibrate both cameras, trace that line using a 3D ray, then estimate
-the same geometry from image matches alone. Finally, we will warp the images
-so that corresponding points lie on approximately the same row.</p>
-<p>The files in <code>input/</code> describe 20 markers. Row $i$ in <code>pts3d.txt</code> gives a world
-point, and row $i$ in <code>pts2d-pic_a.txt</code> and <code>pts2d-pic_b.txt</code> gives its measured
-pixels in the left and right images. The last row contains our example.
-The two <code>-norm</code> files provide a separate check of the calibration calculation.</p>
+look for it in the right photograph?</p>
+<p>If we knew the marker's position in the room and how the right camera formed
+its image, we could project it straight into that image. Usually we only have
+the left pixel. Several points at different depths could have produced it.
+We'll see why all their possible projections in the right photograph lie on
+<strong>one line</strong>, then warp the photographs so that the line becomes an image row.</p>
+<p>The files in <code>input/</code> describe 20 markers. Row $i$ refers to the same
+marker across all three files. We'll follow the last marker throughout
+the notebook.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it measures</th>
+<th>Last row</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pts3d.txt</code></td>
+<td>Position in the room, $(X,Y,Z)$</td>
+<td>$(311.988,312.709,30.514)$</td>
+</tr>
+<tr>
+<td><code>pts2d-pic_a.txt</code></td>
+<td>Pixel in the left image, <code>pic_a.jpg</code></td>
+<td>$(602,187)$</td>
+</tr>
+<tr>
+<td><code>pts2d-pic_b.txt</code></td>
+<td>Pixel in the right image, <code>pic_b.jpg</code></td>
+<td>$(447,213)$</td>
+</tr>
+</tbody>
+</table>
+<p>We'll first use the 3D positions to <strong>calibrate</strong> each camera and trace the
+possible depths of our marker. Then we'll put the 3D positions aside and
+estimate the line from the 20 left–right pixel pairs alone.
+Knowing the actual match lets us check each step. The two <code>-norm</code> files
+provide a separate numerical check in Section 2.</p>
 <p>We follow Hartley and Zisserman's <em>Multiple View Geometry in Computer Vision</em>
 (MVG). We use NumPy and SciPy for the geometry and scikit-image for image I/O
 and resampling. We implement the algorithms without OpenCV.</p>
@@ -7886,19 +7917,44 @@ and resampling. We implement the algorithms without OpenCV.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="2.-Camera-Calibration">2. Camera Calibration<a class="anchor-link" href="#2.-Camera-Calibration">¶</a></h2><h3 id="2.1-Homogeneous-coordinates">2.1 Homogeneous coordinates<a class="anchor-link" href="#2.1-Homogeneous-coordinates">¶</a></h3><p>For each camera we want a $3\times4$ projection matrix $P$ that maps a world
-point $\mathbf X$ to an image point $\mathbf x$.</p>
+<h2 id="2.-Camera-Calibration">2. Camera Calibration<a class="anchor-link" href="#2.-Camera-Calibration">¶</a></h2><p>For now, consider the left photograph alone. We know where the 20 markers are
+in the room and where they appear in this photograph. <strong>Calibrating the
+camera</strong> here means finding a single rule that projects any of those 3D
+positions to its measured pixel as closely as possible. We will repeat the
+same calculation for the right photograph.</p>
+<h3 id="2.1-Homogeneous-coordinates">2.1 Homogeneous coordinates<a class="anchor-link" href="#2.1-Homogeneous-coordinates">¶</a></h3><p>A pinhole camera records a direction. In the camera's own coordinate system,
+the ray through $(X_c,Y_c,Z_c)$ crosses the plane $Z_c=1$ at
+$(X_c/Z_c,Y_c/Z_c,1)$. Doubling all three coordinates leaves the ratios
+unchanged. This division is where we lose depth.</p>
+<p><strong>Homogeneous coordinates</strong> let us postpone the division until after a
+matrix multiplication. We append a 1 to a world position to get
+$\mathbf X=(X,Y,Z,1)^T$ and to a pixel to get $\mathbf x=(u,v,1)^T$.
+Here $u$ increases to the right and $v$ downwards. The vectors
+$(602,187,1)^T$ and $(1204,374,2)^T$ represent the same pixel. We write
+$\sim$ for equality up to a nonzero scale.</p>
+<p>The $3\times4$ <strong>projection matrix</strong> $P$ combines the position and
+orientation of the camera with its conversion from directions to pixels.
+For a finite projection,</p>
 <p>$$
-s\mathbf x =
-s\begin{bmatrix}u\\v\\1\end{bmatrix}
+P\mathbf X =
+\begin{bmatrix}
+p_{11}&amp;p_{12}&amp;p_{13}&amp;p_{14}\\
+p_{21}&amp;p_{22}&amp;p_{23}&amp;p_{24}\\
+p_{31}&amp;p_{32}&amp;p_{33}&amp;p_{34}
+\end{bmatrix}
+\begin{bmatrix}X\\Y\\Z\\1\end{bmatrix}
 =
-P\begin{bmatrix}X\\Y\\Z\\1\end{bmatrix}
-= P\mathbf X.
+\begin{bmatrix}su\\sv\\s\end{bmatrix}
+\sim \mathbf x.
 $$</p>
-<p>The pixel coordinates $u$ and $v$ increase to the right and downwards.
-Dividing all three projected coordinates by the third recovers $(u,v,1)^T$.
-Multiplying $P$ by any nonzero scalar leaves the pixels unchanged, so $P$
-has 11 degrees of freedom.</p>
+<p>Dividing the first two entries by the third gives $(u,v)$. The scale $s$
+can differ for every point. There is also one <strong>global</strong> ambiguity.
+Multiplying the entire matrix $P$ by any nonzero constant leaves every
+pixel unchanged, so its 12 entries give us 11 degrees of freedom.</p>
+<p><code>read_keypoints</code> turns file rows into <strong>columns</strong> and appends the ones.
+Thus <code>pts3d</code> has shape $(4,20)$ and <code>P @ pts3d</code> has shape $(3,20)$.
+The next function divides each column by its own last entry and drops
+that entry. We'll write this operation as $\pi$.</p>
 </div>
 </div>
 </div>
@@ -7925,19 +7981,35 @@ has 11 degrees of freedom.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="2.2-Point-normalization">2.2 Point normalization<a class="anchor-link" href="#2.2-Point-normalization">¶</a></h3><p>Pixel coordinates can be in the hundreds while the final coordinate is 1.
-To improve numerical conditioning, translate the centroid to the origin and
-scale all axes equally. Set the mean distance to $\sqrt{2}$ in each image
-and $\sqrt{3}$ in 3D. Each camera needs its own image transform $T$.
-Both cameras share the world transform $U$.</p>
+<h3 id="2.2-Point-normalization">2.2 Point normalization<a class="anchor-link" href="#2.2-Point-normalization">¶</a></h3><p>Look at the last world point. Its $X$ and $Y$ coordinates are around 310,
+but moving between markers changes them by only a few units. The equations
+we are about to solve contain terms such as $uX$ alongside constants of 1.
+For our marker, $602\times311.988$ is nearly 188,000. Such differences in
+scale can make the linear system sensitive to small numerical errors.</p>
+<p>We can choose more convenient origins and units before solving. For the left
+image, let $(\bar u,\bar v)$ be the centroid and $\bar r$ the mean Euclidean
+distance of the points from that centroid. Subtract the centroid, then
+multiply both axes by the same factor $\alpha=\sqrt{2}/\bar r$. This
+translation and uniform scaling form a <strong>similarity transformation</strong>.</p>
 <p>$$
 \tilde{\mathbf x}=T\mathbf x,\qquad
-\tilde{\mathbf X}=U\mathbf X,\qquad
-P=T^{-1}\tilde P U.
+T=\begin{bmatrix}
+\alpha&amp;0&amp;-\alpha\bar u\\
+0&amp;\alpha&amp;-\alpha\bar v\\
+0&amp;0&amp;1
+\end{bmatrix}.
 $$</p>
-<p>The supplied normalized files use different scales, with mean distances of
-about 0.7785 in 2D and 1.2147 in 3D. We will check those files separately
-so we never mix the two coordinate systems.</p>
+<p>For example, the left centroid is $(558.95,325.60)$. Subtracting it from
+$(602,187)$ gives $(43.05,-138.60)$. Scaling by about $0.005933$ gives
+$(0.2554,-0.8224)$. The mean distance from the new origin is now $\sqrt{2}$.
+Individual markers can still be nearer or farther away.</p>
+<p>Each photograph has its own centroid and scale, so we compute $T_L$ and $T_R$
+separately. The cameras share the same world points. We apply the same
+procedure in three dimensions with target mean distance $\sqrt{3}$, giving
+a single $4\times4$ matrix $U$ and $\tilde{\mathbf X}=U\mathbf X$.</p>
+<p>The first check below measures the new distances. The second reverses the
+change of coordinates. For example, <code>solve(T_left, norm_pts2d_left)</code> finds
+the original pixels that satisfy $T_L\mathbf x=\tilde{\mathbf x}$.</p>
 </div>
 </div>
 </div>
@@ -7990,19 +8062,51 @@ World mean distance = 1.7321
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="2.3-Projection-matrix-estimation-(DLT)">2.3 Projection matrix estimation (DLT)<a class="anchor-link" href="#2.3-Projection-matrix-estimation-(DLT)">¶</a></h3><p>The direct linear transformation (DLT) gives an initial estimate of $P$.
-Let $p_1^T,p_2^T,p_3^T$ denote its rows. Eliminating $s$ gives two linear
-equations for each correspondence.</p>
-<p>$$
-(p_1^T-u p_3^T)\mathbf X=0,\qquad
-(p_2^T-v p_3^T)\mathbf X=0.
-$$</p>
-<p>Stack these equations into a $2N\times12$ matrix $A$. With at least six
-points in a nondegenerate 3D configuration, we can solve for the 12 entries
-of $P$ up to scale. Stack the rows of $P$ into a vector $p$. To minimize
-$\|A p\|$ subject to $\|p\|=1$, take the last row of $V^T$ in the SVD
-of $A$ and reshape it into a camera matrix.</p>
+<h3 id="2.3-Projection-matrix-estimation-(DLT)">2.3 Projection matrix estimation (DLT)<a class="anchor-link" href="#2.3-Projection-matrix-estimation-(DLT)">¶</a></h3><p>We now have pairs of normalized points. MVG Algorithm 7.1 gives us a
+two-stage fit. First we find a camera by solving linear equations. Then we
+use that camera as the starting point for minimizing distances in the image.
+Finally we return to the original coordinates.</p>
 <img alt="MVG algorithm 7.1 for estimating a camera matrix" src="images/MVG-algo_7.1.png" width="512"/>
+<p><strong>How does one marker constrain the camera?</strong> The following derivation
+works in either coordinate system, so we omit the tildes for a moment.
+Call the three rows of $P$ $p_1^T,p_2^T,p_3^T$. Reading the projection
+equation one row at a time gives</p>
+<p>$$
+p_1^T\mathbf X=su,\qquad p_2^T\mathbf X=sv,\qquad p_3^T\mathbf X=s.
+$$</p>
+<p>We do not know $s$, but the third equation tells us what to substitute
+into the first two. Moving everything to the left gives</p>
+<p>$$
+p_1^T\mathbf X-u\,p_3^T\mathbf X=0,\qquad
+p_2^T\mathbf X-v\,p_3^T\mathbf X=0.
+$$</p>
+<p>These equations are linear in the entries of $P$. Stack its rows into a
+12-vector $p$. Each marker contributes the following two rows to $Ap=0$,
+with four columns per block.</p>
+<p>$$
+\begin{bmatrix}
+\mathbf X^T &amp; \mathbf 0^T &amp; -u\mathbf X^T\\
+\mathbf 0^T &amp; \mathbf X^T &amp; -v\mathbf X^T
+\end{bmatrix}
+\begin{bmatrix}p_1\\p_2\\p_3\end{bmatrix}
+=\begin{bmatrix}0\\0\end{bmatrix}.
+$$</p>
+<p>This is the <strong>direct linear transformation</strong> (DLT). In the code, <code>A[0::2]</code>
+collects the $u$ equations and <code>A[1::2]</code> the $v$ equations. We need at
+least six correspondences to constrain 11 degrees of freedom, and their
+configuration matters. For example, points all on one plane cannot tell us
+how the camera projects positions off that plane. Our 20 pairs give a
+$40\times12$ matrix.</p>
+<p><strong>Why take the last row of <code>Vt</code>?</strong> Noisy measurements rarely admit an
+exact solution other than $p=0$, which cannot project anything. We fix
+$\lVert p\rVert=1$ and minimize $\lVert Ap\rVert$. In the singular value
+decomposition (SVD) $A=U_A\Sigma V^T$, the columns of $V$ give orthogonal
+unit directions and their singular values tell us how much $A$ stretches
+each one. The least stretch occurs in the last direction. NumPy returns
+$V^T$, so <code>Vt[-1]</code> is the vector we reshape into $P$.</p>
+<p>Another way to fix the scale would be to set $p_{34}=1$ and solve for the
+other 11 entries by ordinary least squares. That choice becomes unreliable
+if $p_{34}$ is close to zero. The SVD avoids singling out an entry.</p>
 </div>
 </div>
 </div>
@@ -8041,8 +8145,13 @@ of $A$ and reshape it into a camera matrix.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><strong>Check against the supplied normalized data.</strong> The reference linear solution,
-up to scale and rounding, is</p>
+<p><strong>A numerical check before refinement.</strong> The files <code>pts2d-norm-pic_a.txt</code>
+and <code>pts3d-norm.txt</code> already contain normalized coordinates. Their mean
+distances from the origin are about $0.7785$ and $1.2147$, respectively.
+These differ from our $\sqrt{2}$ and $\sqrt{3}$. Use the two files together
+to reproduce the reference calculation, and keep them separate from the
+points we normalized ourselves.</p>
+<p>The reference projection matrix, up to scale and rounding, is</p>
 <p>$$
 P_{\mathrm{ref}} \sim
 \begin{bmatrix}
@@ -8051,9 +8160,21 @@ P_{\mathrm{ref}} \sim
 -0.1090 &amp; -0.1784 &amp; 0.0443 &amp; -0.5968
 \end{bmatrix}.
 $$</p>
-<p>It projects the last world point to approximately $(0.1419,-0.4518)$. The measured
-point is $(0.1406,-0.4527)$. The distance between the prediction and the
-measurement is the reprojection error in these normalized coordinates.</p>
+<p>With the sign chosen in the next cell, the fitted entries agree with
+this reference to within $0.0001$. A few differ in the last printed digit.
+Using the full precision of the fit for our last marker gives</p>
+<p>$$
+P_{\mathrm{ref}}\begin{bmatrix}1.2323\\1.4421\\0.4506\\1\end{bmatrix}
+\approx
+\begin{bmatrix}-0.13742\\0.43756\\-0.96840\end{bmatrix}
+\xrightarrow{\ \pi\ }
+\begin{bmatrix}0.14191\\-0.45184\end{bmatrix}.
+$$</p>
+<p>The last step divides by $-0.96840$. If the SVD had returned the opposite
+sign for $P$, all three signs would have flipped and the ratios would be
+unchanged. Compare the result with the measured $(0.1406,-0.4527)$.
+Their distance, about $0.00156$, is the <strong>reprojection error</strong> for this
+one marker in the supplied normalized coordinates.</p>
 </div>
 </div>
 </div>
@@ -8106,17 +8227,50 @@ Distance in normalized coordinates = 0.00156
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="2.4-Minimizing-geometric-error">2.4 Minimizing geometric error<a class="anchor-link" href="#2.4-Minimizing-geometric-error">¶</a></h3><p>DLT minimizes an algebraic error. We can now refine the camera by minimizing
-the squared distances between measured and projected image points.
-Let $\pi$ denote division by the last coordinate followed by dropping it.</p>
+<h3 id="2.4-Minimizing-geometric-error">2.4 Minimizing geometric error<a class="anchor-link" href="#2.4-Minimizing-geometric-error">¶</a></h3><p>We just measured a distance in the image. Is that what DLT minimized?
+Suppose the current matrix projects a point to
+$(s_i\hat u_i,s_i\hat v_i,s_i)^T$. Substitute this into the two rows
+we built for marker $i$. Its contribution to $Ap$ is</p>
 <p>$$
-\min_P \sum_{i=1}^N \left\| (u_i,v_i)^T-\pi(P\mathbf X_i) \right\|^2.
+\begin{bmatrix}
+s_i\hat u_i-u_i s_i\\
+s_i\hat v_i-v_i s_i
+\end{bmatrix}
+=s_i\begin{bmatrix}\hat u_i-u_i\\\hat v_i-v_i\end{bmatrix}.
 $$</p>
-<p>Pass the $2N$ signed coordinate differences to <code>least_squares</code>. The solver
-squares and sums them. We hold the largest coefficient of the initial estimate
-fixed to remove the arbitrary scale. After refinement, undo the two
-normalizations to measure error in pixels. The root mean square error (RMSE)
-is the square root of the mean squared <strong>distance per point</strong>.</p>
+<p>So two markers with equal reprojection errors can contribute very different
+amounts to the <strong>algebraic error</strong> $\lVert Ap\rVert^2$. The factor $s_i^2$
+weights each squared distance. To give each image measurement equal weight,
+divide by the third coordinate before measuring the error.</p>
+<p>$$
+\begin{aligned}
+(\hat u_i,\hat v_i)^T &amp;= \pi(P\mathbf X_i),\\
+\min_P\quad &amp;\sum_{i=1}^{N}
+\left[(u_i-\hat u_i)^2+(v_i-\hat v_i)^2\right].
+\end{aligned}
+$$</p>
+<p>This is the <strong>geometric error</strong> objective. The division depends on the
+unknown entries of $P$, so we start at the DLT solution and refine it
+iteratively. <code>minimize_geometric_error</code> returns all 40 signed coordinate
+differences. <code>least_squares</code> squares and sums them internally. We hold
+the largest-magnitude DLT coefficient fixed so the solver adjusts only
+the 11 independent parameters.</p>
+<p><strong>Returning to pixels.</strong> From here on, use the points we normalized in
+Section 2.2. Within each photograph, normalization scales all distances by
+the same constant, so we can refine in those coordinates. To project an
+original world point, read the product below from right to left.</p>
+<p>$$
+T\mathbf x\sim \tilde P\,U\mathbf X
+\quad\Longrightarrow\quad
+\mathbf x\sim T^{-1}\tilde P\,U\mathbf X,\qquad
+P=T^{-1}\tilde P\,U.
+$$</p>
+<p>First $U$ puts the world point in the frame expected by $\tilde P$. Then
+$\tilde P$ projects it. Finally $T^{-1}$ returns the result to pixels.
+<code>denormalize_projection_matrix</code> implements this by solving $TP=\tilde P U$.</p>
+<p>To report the root mean square error (RMSE) in pixels, we add the squared
+horizontal and vertical errors for each marker, average over the <strong>20
+markers</strong>, then take the square root.</p>
 </div>
 </div>
 </div>
@@ -8193,19 +8347,47 @@ Right reprojection RMSE = 0.830 px
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Each camera fits the 20 measurements to within about one pixel RMS. These are
-errors on the points used for calibration. To assess performance on new points
-we would need to hold out some correspondences. For unreliable matches we
-could first use RANSAC to identify outliers.</p>
-<h3 id="2.5-Camera-center-estimation">2.5 Camera center estimation<a class="anchor-link" href="#2.5-Camera-center-estimation">¶</a></h3><p>The camera center $C$ is a point in world coordinates. Writing $P=[M\mid b]$
-gives $P[C^T,1]^T=0$, so $MC=-b$ for a finite camera. The scale of $P$
-cancels in this equation.</p>
-<p>We can also compute the center in normalized coordinates and undo the world
-transformation. The two calculations should agree.</p>
+<p>The refined cameras project our last world point to about $(602.50,187.33)$
+and $(446.75,213.19)$. Across all 20 markers, refinement reduces the
+reprojection RMSE from $0.888$ to $0.876$ pixels on the left and from
+$0.868$ to $0.830$ on the right. To reproduce the initial values, pass
+the DLT result directly to <code>denormalize_projection_matrix</code> and then
+measure its RMSE. To test prediction on new points we would need to
+leave some markers out of the fit.</p>
+<p><strong>What if a marker is mislabeled?</strong> Squaring the errors gives a bad
+correspondence considerable influence. With uncertain matches we could use
+random sample consensus (RANSAC). Repeatedly fit a camera to a small random
+subset, project all markers, and count how many fall within a chosen pixel
+tolerance. Then refit using the points that agree with the best candidate.
+Here we keep all 20 correspondences.</p>
+<h3 id="2.5-Camera-center-estimation">2.5 Camera center estimation<a class="anchor-link" href="#2.5-Camera-center-estimation">¶</a></h3><p>Where was the camera when it took the photograph? Every viewing ray passes
+through the same 3D point, the <strong>camera center</strong> $C$. At that point there
+is no unique viewing direction. In the pinhole model all three projected
+coordinates vanish, so the division in Section 2.1 would give $0/0$.</p>
+<p>Split $P=[Q\mid b]$ into its first three columns and its last column.
+For a finite camera, $Q$ is invertible and</p>
+<p>$$
+P\begin{bmatrix}C\\1\end{bmatrix}=QC+b=\mathbf 0
+\quad\Longrightarrow\quad
+C=-Q^{-1}b.
+$$</p>
+<p><code>get_camera_center</code> solves $QC=-b$ directly. Multiplying $P$ by a nonzero
+scalar multiplies both sides by that scalar and leaves $C$ unchanged.</p>
+<p><strong>Which frame is the center in?</strong> The reference fit gives approximately
+$(-1.5127,-2.3517,0.2826)^T$ in the supplied normalized frame. Our refined
+left camera gives $(-2.1526,-3.3503,0.4023)^T$ in the frame defined by $U$.
+The two normalizations use different units. To recover the center of
+our camera in the original world coordinates, undo both the scaling and
+the translation in $U$.</p>
 <p>$$
 \begin{bmatrix}C\\1\end{bmatrix}
-= U^{-1}\begin{bmatrix}\tilde C\\1\end{bmatrix}.
+=U^{-1}\begin{bmatrix}\tilde C\\1\end{bmatrix}.
 $$</p>
+<p>The image transform $T$ drops out because it maps the zero vector to
+itself. For the left camera, undoing $U$ gives
+$(305.8377,304.2039,30.1361)^T$. The code checks that this agrees with
+the center computed directly from <code>P_left</code>, and repeats the check on
+the right.</p>
 </div>
 </div>
 </div>
@@ -8257,22 +8439,57 @@ Right center in world coordinates [303.1042 307.1729  30.4209]
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="2.6-Intrinsic-and-extrinsic-parameters">2.6 Intrinsic and extrinsic parameters<a class="anchor-link" href="#2.6-Intrinsic-and-extrinsic-parameters">¶</a></h3><p>What would we need to trace a ray from a pixel into the room? We need to undo
-the camera's internal mapping from directions to pixels and express the result
-in the world frame. The factorization of $P$ gives us both operations.</p>
+<h3 id="2.6-Intrinsic-and-extrinsic-parameters">2.6 Intrinsic and extrinsic parameters<a class="anchor-link" href="#2.6-Intrinsic-and-extrinsic-parameters">¶</a></h3><p>We now know where a viewing ray starts. To find its direction from a
+pixel, we need to separate the operations inside $P$ so we can undo them
+in reverse order.</p>
+<p><strong>Extrinsics.</strong> Start with a world position $\mathbf X_w=(X,Y,Z)^T$.
+Subtract the camera center $C$ and rotate the result into the camera's
+axes with $R$. This gives the camera coordinates $\mathbf X_c=(X_c,Y_c,Z_c)^T$.</p>
 <p>$$
-P \sim K[R\mid t],\qquad
-K=\begin{bmatrix}f_x &amp; \gamma &amp; c_x\\0 &amp; f_y &amp; c_y\\0 &amp; 0 &amp; 1\end{bmatrix},
-\qquad t=-RC.
+\mathbf X_c=R(\mathbf X_w-C)=R\mathbf X_w+t,\qquad t=-RC.
 $$</p>
-<p>$K$ contains the focal lengths in pixels, the skew $\gamma$ and the principal
-point $(c_x,c_y)$. The extrinsics map a 3D world position $X_w=(X,Y,Z)^T$
-to camera coordinates $R X_w+t$. The camera center is $C=-R^T t$.</p>
-<p>An RQ factorization of the left $3\times3$ block gives an upper triangular
-matrix and an orthogonal matrix. Choose the overall sign of $P$ first, then
-adjust the paired column and row signs so $K$ has a positive diagonal and
-$\det R=+1$. Solve $Kt=b$ while $K$ and the last column $b$ of $P$ still
-share the same scale. Then divide $K$ by $K_{33}$ and leave $t$ unchanged.</p>
+<p>$C$ is the camera origin expressed in world coordinates. Setting
+$\mathbf X_w=0$ shows that $t$ is the world origin expressed
+in camera coordinates. Since $R^{-1}=R^T$, we can recover $C=-R^Tt$.</p>
+<p><strong>Intrinsics.</strong> The matrix $K$ converts camera directions to image
+coordinates. Combining the two operations gives</p>
+<p>$$
+\mathbf x\sim K\mathbf X_c,\qquad
+K=\begin{bmatrix}f_x &amp; \gamma &amp; c_x\\0 &amp; f_y &amp; c_y\\0 &amp; 0 &amp; 1\end{bmatrix},
+\qquad P\sim K[R\mid t].
+$$</p>
+<p>The optical axis $(0,0,1)^T$ projects to the principal point $(c_x,c_y)$.
+The focal lengths $f_x,f_y$ scale the two direction ratios into pixels,
+and the skew $\gamma$ allows the vertical ratio to influence $u$.</p>
+<p><strong>Extracting the factors.</strong> Our first three columns satisfy $Q\sim KR$.
+An RQ factorization gives the upper triangular and orthogonal factors in
+exactly this order. There are two ambiguities to resolve.</p>
+<ol>
+<li><strong>Signs.</strong> Choose the sign of $P$ so $\det Q&gt;0$. Flipping a column of
+$K$ and the corresponding row of $R$ preserves $KR$. We use these flips
+to make the diagonal of $K$ positive, which also gives $\det R=+1$.</li>
+<li><strong>Scale.</strong> The last column is $b=Kt$ while the factors still share the
+scale of $P$. Solve for $t$ first. Then divide $K$ by $K_{33}$ to
+make its bottom-right entry 1. Dividing $K$ alone before solving would
+change the recovered translation.</li>
+</ol>
+<p><strong>Is the scale $s$ in Section 2.1 the depth of the point?</strong> We can now
+answer this by looking at the third row. With $K_{33}=1$, write the
+fitted matrix as $P=\lambda K[R\mid t]$. For a world point with last
+coordinate 1,</p>
+<p>$$
+\begin{aligned}
+P\mathbf X &amp;= \lambda K\mathbf X_c = (su,sv,s)^T,\\
+s &amp;= \lambda\begin{bmatrix}0&amp;0&amp;1\end{bmatrix}\mathbf X_c
+   = \lambda Z_c.
+\end{aligned}
+$$</p>
+<p>Here $\lambda$ is a single number for the whole camera, while $Z_c$
+depends on the point. Doubling $P$ doubles $s$ and $\lambda$ together.
+The pixel and the depth $Z_c=s/\lambda$ stay the same.</p>
+<p>The code below calls $\lambda$ <code>scale</code>. After reconstructing each camera
+and checking its rotation and center, we compare the third coordinate
+of every projection with the depth computed from $R\mathbf X_w+t$.</p>
 </div>
 </div>
 </div>
@@ -8316,6 +8533,13 @@ share the same scale. Then divide $K$ by $K_{33}$ and leave $t$ unchanged.</p>
     <span class="nb">print</span><span class="p">(</span><span class="n">K</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> world-to-camera extrinsics [R | t]"</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">column_stack</span><span class="p">((</span><span class="n">R</span><span class="p">,</span> <span class="n">t</span><span class="p">))</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+
+    <span class="c1"># The fitted camera and K[R | t] differ by one scale for all 20 markers.</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="p">(</span><span class="n">P</span> <span class="o">@</span> <span class="n">pts3d</span><span class="p">)[</span><span class="mi">2</span><span class="p">]</span>
+    <span class="n">camera_depths</span> <span class="o">=</span> <span class="p">(</span><span class="n">R</span> <span class="o">@</span> <span class="n">pts3d</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span> <span class="o">+</span> <span class="n">t</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">])[</span><span class="mi">2</span><span class="p">]</span>
+    <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_allclose</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">scale</span> <span class="o">*</span> <span class="n">camera_depths</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Last marker in the </span><span class="si">{</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="si">}</span><span class="s2"> camera"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"s = </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">, scale = </span><span class="si">{</span><span class="n">scale</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2">, Z_c = </span><span class="si">{</span><span class="n">camera_depths</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -8336,6 +8560,8 @@ Left world-to-camera extrinsics [R | t]
 [[ 8.498000e-01 -5.264000e-01 -2.630000e-02 -9.896690e+01]
  [-1.315000e-01 -1.633000e-01 -9.778000e-01  1.193483e+02]
  [ 5.104000e-01  8.344000e-01 -2.080000e-01 -4.036662e+02]]
+Last marker in the left camera
+s = 0.8327, scale = 0.081979, Z_c = 10.1573
 Right intrinsics (pixels)
 [[766.49  11.61 536.24]
  [  0.   771.24 393.9 ]
@@ -8344,6 +8570,8 @@ Right world-to-camera extrinsics [R | t]
 [[ 4.327000e-01 -9.008000e-01 -3.570000e-02  1.466592e+02]
  [-2.163000e-01 -6.530000e-02 -9.741000e-01  1.152470e+02]
  [ 8.752000e-01  4.292000e-01 -2.231000e-01 -3.903357e+02]]
+Last marker in the right camera
+s = 0.8177, scale = 0.080718, Z_c = 10.1306
 </pre>
 </div>
 </div>
@@ -8356,16 +8584,31 @@ Right world-to-camera extrinsics [R | t]
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="3.-From-Camera-Geometry-to-Epipolar-Geometry">3. From Camera Geometry to Epipolar Geometry<a class="anchor-link" href="#3.-From-Camera-Geometry-to-Epipolar-Geometry">¶</a></h2><h3 id="3.1-Back-projecting-an-image-point">3.1 Back-projecting an image point<a class="anchor-link" href="#3.1-Back-projecting-an-image-point">¶</a></h3><p>Our last marker appears at $\mathbf x_L=(602,187,1)^T$. Multiplication by
-$K_L^{-1}$ gives a direction in the left camera frame with third component 1.
-At depth $d$ along the <strong>camera's optical axis</strong>, its possible position in
-world coordinates is</p>
+<h2 id="3.-From-Camera-Geometry-to-Epipolar-Geometry">3. From Camera Geometry to Epipolar Geometry<a class="anchor-link" href="#3.-From-Camera-Geometry-to-Epipolar-Geometry">¶</a></h2><h3 id="3.1-Back-projecting-an-image-point">3.1 Back-projecting an image point<a class="anchor-link" href="#3.1-Back-projecting-an-image-point">¶</a></h3><p>For our last marker, the left camera gives $|s|\approx 0.833$ and
+$Z_c\approx 10.16$ in the world point's units. We could compute both
+because we knew the marker's 3D position. Now put that position and the
+right observation aside. How much can we recover from the left pixel
+$\mathbf x_L=(602,187,1)^T$ alone?</p>
+<p>First undo the intrinsics. Solving $K_L q=\mathbf x_L$ gives
+$q\approx(0.0721,-0.2531,1)^T$. This is the point where the viewing ray
+crosses the plane $Z_c=1$ in the left camera frame. Multiplying $q$ by any
+positive depth $d$ gives the same ratios after division.</p>
+<p>Notice how this differs from applying $T_L$ in Section 2.2. There we
+centered a set of measurements to make a linear system easier to solve.
+Here $K_L^{-1}$ uses the camera's focal lengths, skew and principal point
+to recover the physical viewing direction.</p>
+<p>Next undo the extrinsics. From $d q=R_L(\mathbf X_w-C_L)$, rotate the
+direction back to the world frame and add the camera center.</p>
 <p>$$
-X(d)= C_L+d\,R_L^T K_L^{-1}\mathbf x_L,\qquad d&gt;0.
+\mathbf X_w(d)=C_L+d\,R_L^T K_L^{-1}\mathbf x_L,\qquad d&gt;0.
 $$</p>
-<p>Here $d$ is the camera-frame $Z$ coordinate. World $Z$ depends on the
-camera's orientation and position. A single pixel determines a ray, so the
-depth remains unknown.</p>
+<p>The code stores $R_L^T q$ in <code>direction</code> and starts the <strong>ray</strong> at $C_L$.
+Because $q$ has third coordinate 1, $d$ measures depth along the left
+camera's optical axis. The distance from the camera is $d\lVert q\rVert$.
+The world $Z$ coordinate depends on the pose of the camera.</p>
+<p>Let's sample four depths. Before involving the right camera, project all
+four candidates back into the left photograph. Every one should land on
+$(602,187)$.</p>
 </div>
 </div>
 </div>
@@ -8398,9 +8641,16 @@ depth remains unknown.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="3.2-Projecting-a-3D-ray-into-another-camera">3.2 Projecting a 3D ray into another camera<a class="anchor-link" href="#3.2-Projecting-a-3D-ray-into-another-camera">¶</a></h3><p>Project each candidate through the right camera using $P_R$. The right
-image coordinates now change with depth. Compare the predictions with the
-measured right pixel to see which depth is closest.</p>
+<h3 id="3.2-Projecting-a-3D-ray-into-another-camera">3.2 Projecting a 3D ray into another camera<a class="anchor-link" href="#3.2-Projecting-a-3D-ray-into-another-camera">¶</a></h3><p>The left camera sees the four candidates in exactly the same direction.
+The right camera views them from a different center. A nearby point and a
+distant one now give different directions. For each candidate we append a
+1 and project as in Section 2.1.</p>
+<p>$$
+\mathbf x_R(d)\sim P_R\begin{bmatrix}\mathbf X_w(d)\\1\end{bmatrix}.
+$$</p>
+<p>Read across each row of the table below. How far does the right pixel
+move when the left camera depth changes from 3 to 4? How close do we get
+to the measured pixel at depth 10?</p>
 </div>
 </div>
 </div>
@@ -8447,15 +8697,29 @@ Measured right pixel [447. 213.]
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="3.3-Understanding-epipolar-lines">3.3 Understanding epipolar lines<a class="anchor-link" href="#3.3-Understanding-epipolar-lines">¶</a></h3><p>The ray and the right camera center define a plane. This <strong>epipolar plane</strong>
-intersects the right image plane in a straight line. We can construct that
-line from any two distinct projections using their homogeneous cross product.
-For a line $\ell=(a,b,c)^T$ the perpendicular distance of a pixel
-$\mathbf x=(u,v,1)^T$ is</p>
+<h3 id="3.3-Understanding-epipolar-lines">3.3 Understanding epipolar lines<a class="anchor-link" href="#3.3-Understanding-epipolar-lines">¶</a></h3><p>From depth 3 to 4 the prediction moves about 170 pixels to the left but
+only 7 pixels up. As depth increases the point keeps moving along a
+straight line. Why must it be straight?</p>
+<p>Imagine drawing the left ray and joining its points to the right camera
+center. All those segments lie in the plane containing the ray and the
+right center. This <strong>epipolar plane</strong> cuts the right image plane along a
+line. Every projected candidate lies on that intersection, the <strong>right
+epipolar line</strong> of our left pixel.</p>
+<p>Write a line as $\ell=(a,b,c)^T$. A homogeneous point $\mathbf x=(u,v,1)^T$
+lies on it precisely when</p>
 <p>$$
-\frac{|\ell^T\mathbf x|}{\sqrt{a^2+b^2}}.
+\ell^T\mathbf x=au+bv+c=0.
 $$</p>
-<p>Use this distance to check that the other two projections lie on the line.</p>
+<p>To draw the line through two distinct projected points, we need a vector
+orthogonal to both of their homogeneous vectors. Their cross product
+$\mathbf x_R(3)\times\mathbf x_R(10)$ gives exactly that vector.</p>
+<p>We can now check the two intermediate depths and the actual measurement.
+Multiplying $\ell$ by a nonzero constant preserves the line but changes the
+value of $au+bv+c$. Dividing by the length of the line's normal $(a,b)$
+gives the perpendicular distance in pixels.</p>
+<p>$$
+d(\mathbf x,\ell)=\frac{|au+bv+c|}{\sqrt{a^2+b^2}}.
+$$</p>
 </div>
 </div>
 </div>
@@ -8541,10 +8805,15 @@ $$</p>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><img alt="A single left pixel and the projections of four candidate depths along its right epipolar line" src="images/back_projection.png"/></p>
-<p>At $d=10$ the predicted right pixel is near $(451,213)$, close to the
-measured $(447,213)$. A second observation helps distinguish points that
-look identical to the first camera. The construction above used both
-calibrated cameras. Can we recover the line from image matches alone?</p>
+<p>At $d=10$ the predicted right pixel is about $(451,213)$, four pixels from
+the measured $(447,213)$. Yet the distance from the measurement to the
+<strong>line</strong> is only $0.105$ pixels. Most of the difference is <em>along</em> the
+line. Changing the trial depth can move the prediction along it. As a
+check, the known 3D point has left camera depth about $10.16$, obtained
+from the third entry of $R_L\mathbf X_w+t_L$.</p>
+<p>We have used two calibrated cameras to construct one line. Could we go
+directly from a left pixel to its right epipolar line, even if no one gave
+us the 3D marker positions?</p>
 </div>
 </div>
 </div>
@@ -8555,24 +8824,134 @@ calibrated cameras. Can we recover the line from image matches alone?</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="4.-Fundamental-Matrix-Estimation">4. Fundamental Matrix Estimation<a class="anchor-link" href="#4.-Fundamental-Matrix-Estimation">¶</a></h2><h3 id="4.1-Epipolar-constraint">4.1 Epipolar constraint<a class="anchor-link" href="#4.1-Epipolar-constraint">¶</a></h3><p>The fundamental matrix $F$ maps a left pixel to its right epipolar line.
-The transpose maps a right pixel to its left epipolar line.</p>
+<h2 id="4.-Fundamental-Matrix-Estimation">4. Fundamental Matrix Estimation<a class="anchor-link" href="#4.-Fundamental-Matrix-Estimation">¶</a></h2><h3 id="4.1-From-a-ray-to-the-epipolar-constraint">4.1 From a ray to the epipolar constraint<a class="anchor-link" href="#4.1-From-a-ray-to-the-epipolar-constraint">¶</a></h3><p>In Section 3 we chose two depths, projected the points and took a cross
+product. We can eliminate the choice of depths. Substitute our ray
+$\mathbf X_w(d)$ into the right camera equation from Section 2.6.</p>
 <p>$$
-\ell_R=F\mathbf x_L,\qquad \ell_L=F^T\mathbf x_R,\qquad
+\begin{aligned}
+\mathbf x_R(d)
+&amp;\sim K_R R_R\big(\mathbf X_w(d)-C_R\big)\\
+&amp;=K_R R_R(C_L-C_R)
+  +d\,K_R R_R R_L^T K_L^{-1}\mathbf x_L\\
+&amp;=e_2+d\,B\mathbf x_L.
+\end{aligned}
+$$</p>
+<p>The first term, $e_2$, is the projection of the <strong>left camera center</strong>
+into the right image. We call this point the <strong>right epipole</strong>. Every left
+ray starts at $C_L$, so every right epipolar line passes through $e_2$.
+The matrix $B=K_R R_R R_L^T K_L^{-1}$ takes the left viewing direction
+into the right image. Both $e_2$ and $B$ depend only on the cameras.</p>
+<p>Take the cross product of $e_2$ with the projection at any positive depth
+on our ray. The term $e_2\times e_2$ vanishes and $d$ only scales the
+result. Thus the line is proportional to $e_2\times(B\mathbf x_L)$.</p>
+<p>For a fixed vector $e=(x,y,w)^T$, a cross product is a matrix
+multiplication. We will use this same matrix as <code>skew_e2</code> in Section 5.3.</p>
+<p>$$
+[e]_\times=
+\begin{bmatrix}
+0&amp;-w&amp;y\\ w&amp;0&amp;-x\\-y&amp;x&amp;0
+\end{bmatrix},
+\qquad [e]_\times z=e\times z.
+$$</p>
+<p>We have just found a single $3\times3$ matrix, the <strong>fundamental matrix</strong>,
+that takes a left pixel to the coefficients of its right epipolar line.</p>
+<p>$$
+F\sim [e_2]_\times B,\qquad \ell_R=F\mathbf x_L.
+$$</p>
+<p>A corresponding right point must lie on that line. Substituting into the
+point-on-line equation gives the <strong>epipolar constraint</strong></p>
+<p>$$
 \mathbf x_R^T F\mathbf x_L=0.
 $$</p>
-<p>Estimating $F$ and rectifying the images require only the 2D matches.
-We can use our calibrated cameras to check the resulting geometry.</p>
-<h3 id="4.2-Normalized-eight-point-algorithm">4.2 Normalized eight-point algorithm<a class="anchor-link" href="#4.2-Normalized-eight-point-algorithm">¶</a></h3><p>Use the normalized image points from Section 2.2. If $(u,v)$ and $(u',v')$
-are a pair of normalized coordinates, expanding the constraint gives one row
-of the linear system for the nine entries of $\tilde F$.</p>
+<p>Transposing this scalar equation gives $\mathbf x_L^T F^T\mathbf x_R=0$,
+so the line in the left image is $\ell_L=F^T\mathbf x_R$. Each pair of
+measured pixels gives us one equation for $F$ with no unknown depths.</p>
+<p><strong>Check the derivation against the ray.</strong> Let's compute <code>F_camera</code> from
+the two calibrated cameras before we try to estimate $F$ from matches.
+For our left pixel, <code>F_camera @ pixel_left</code> should recover the line we
+constructed in Section 3 without choosing any trial depths. We can test
+this by measuring the distance of all four projected samples to the new
+line. The distances should vanish up to numerical precision.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [13]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">cross_product_matrix</span><span class="p">(</span><span class="n">e</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return the matrix that maps z to e cross z."""</span>
+    <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">e</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="n">w</span><span class="p">,</span> <span class="n">y</span><span class="p">],</span> <span class="p">[</span><span class="n">w</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="n">x</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="n">y</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+
+
+<span class="n">e2_camera</span> <span class="o">=</span> <span class="n">K_right</span> <span class="o">@</span> <span class="n">R_right</span> <span class="o">@</span> <span class="p">(</span><span class="n">C_left</span> <span class="o">-</span> <span class="n">C_right</span><span class="p">)</span>
+<span class="n">B</span> <span class="o">=</span> <span class="n">K_right</span> <span class="o">@</span> <span class="n">R_right</span> <span class="o">@</span> <span class="n">R_left</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">K_left</span><span class="p">)</span>
+<span class="n">F_camera</span> <span class="o">=</span> <span class="n">cross_product_matrix</span><span class="p">(</span><span class="n">e2_camera</span><span class="p">)</span> <span class="o">@</span> <span class="n">B</span>
+
+<span class="n">camera_line</span> <span class="o">=</span> <span class="n">F_camera</span> <span class="o">@</span> <span class="n">pixel_left</span>
+<span class="n">camera_distances</span> <span class="o">=</span> <span class="n">point_line_distances</span><span class="p">(</span><span class="n">samples_h</span><span class="p">,</span> <span class="n">camera_line</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">])</span>
+<span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_allclose</span><span class="p">(</span><span class="n">camera_distances</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Largest distance from a projected sample to the line = </span><span class="si">{</span><span class="n">camera_distances</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2"> px"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>Largest distance from a projected sample to the line = 3.80e-12 px
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h3 id="4.2-Normalized-eight-point-algorithm">4.2 Normalized eight-point algorithm<a class="anchor-link" href="#4.2-Normalized-eight-point-algorithm">¶</a></h3><p>We can now estimate $F$ from the two sets of 2D points alone. As in DLT,
+we normalize before building the linear system. Write $(u,v)$ and
+$(u',v')$ for a matched pair <strong>after</strong> applying $T_L$ and $T_R$ from
+Section 2.2. Let $f_{ij}$ denote the entries of the fundamental matrix
+in these normalized coordinates. The constraint becomes</p>
 <p>$$
+\begin{bmatrix}u'&amp;v'&amp;1\end{bmatrix}
+\begin{bmatrix}
+f_{11}&amp;f_{12}&amp;f_{13}\\
+f_{21}&amp;f_{22}&amp;f_{23}\\
+f_{31}&amp;f_{32}&amp;f_{33}
+\end{bmatrix}
+\begin{bmatrix}u\\v\\1\end{bmatrix}=0.
+$$</p>
+<p>For example, the first row of the middle matrix contributes
+$u'(f_{11}u+f_{12}v+f_{13})$. Collect the coefficients of the nine
+unknown entries in row order. This gives exactly the row that <code>compose_A</code>
+builds for each pair.</p>
+<p>$$
+A_i=
 \begin{bmatrix}
 u'u &amp; u'v &amp; u' &amp; v'u &amp; v'v &amp; v' &amp; u &amp; v &amp; 1
 \end{bmatrix}.
 $$</p>
-<p>Eight independent equations suffice to determine the entries up to scale.
-We use all 20 pairs for a least-squares fit, following MVG Algorithm 11.1.</p>
+<p>Compare this with Section 2.3. A known 3D point predicts two pixel
+coordinates, giving two equations for $P$. A left pixel predicts a line,
+so a measured right point gives <strong>one</strong> equation for $F$. The linear
+system has nine unknowns up to scale, hence the name <em>eight-point
+algorithm</em>. Eight independent equations suffice for this linear step.
+Here we use all 20 rows, following MVG Algorithm 11.1.</p>
 <img alt="MVG algorithm 11.1 for estimating the fundamental matrix" src="images/MVG-algo_11.1.png" width="512"/>
 </div>
 </div>
@@ -8582,7 +8961,7 @@ We use all 20 pairs for a least-squares fit, following MVG Algorithm 11.1.</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [13]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [14]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">compose_A</span><span class="p">(</span><span class="n">pts2d_left</span><span class="p">,</span> <span class="n">pts2d_right</span><span class="p">):</span>
@@ -8601,15 +8980,35 @@ We use all 20 pairs for a least-squares fit, following MVG Algorithm 11.1.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="4.3-Rank-2-constraint">4.3 Rank-2 constraint<a class="anchor-link" href="#4.3-Rank-2-constraint">¶</a></h3><p>The epipole lies in the null space of $F$, so its rank is at most two.
-For distinct camera centers, different rays can produce different epipolar
-lines, ruling out rank one. Measurement errors usually give us a full-rank
-linear estimate. Set its smallest singular value to zero, then return to
-pixel coordinates by substituting the two normalization transforms into
-the epipolar constraint.</p>
+<h3 id="4.3-Rank-2-constraint">4.3 Rank-2 constraint<a class="anchor-link" href="#4.3-Rank-2-constraint">¶</a></h3><p>Why does the next cell use SVD twice?</p>
+<ol>
+<li><strong>Fit the equations.</strong> Apply SVD to the $20\times9$ matrix $A$.
+As in DLT, take the last row of $V^T$ and reshape it, this time into
+a $3\times3$ matrix. With exactly eight pairs, the full $V^T$ is
+needed to retain the ninth direction, the null vector of $A$.</li>
+<li><strong>Enforce the geometry.</strong> The epipolar lines in the right image pass
+through $e_2$. Their coefficients satisfy $e_2^T\ell_R=0$, so they occupy
+a two-dimensional subspace. Distinct lines occur, hence $F$ has
+rank two. Noise generally gives a full-rank estimate. Take the SVD
+of the <strong>fitted $3\times3$ matrix</strong> and set its smallest singular
+value to zero. Reassembling with the other two gives the rank-two
+matrix $\tilde F$ with the smallest sum of squared changes to the
+nine entries.</li>
+</ol>
+<p><strong>How do we get back to pixels?</strong> Substitute the normalized points into
+the constraint and move the transpose through the product.</p>
 <p>$$
-F = T_R^T \tilde F T_L.
+0=(T_R\mathbf x_R)^T\tilde F(T_L\mathbf x_L)
+=\mathbf x_R^T\underbrace{T_R^T\tilde F T_L}_{F}\mathbf x_L.
 $$</p>
+<p>This explains why <code>denormalize_fundamental_matrix</code> uses $T_R^T$. In
+calibration we had to undo an image transform on a predicted point.
+Here the right point enters a scalar product.</p>
+<p><strong>Comparing the two estimates.</strong> We will keep <code>F_camera</code> for the
+calibrated result and use <code>F</code> for the eight-point estimate. Each matrix
+has an arbitrary scale, so comparing entries directly can be misleading.
+Instead, use each matrix to predict lines for all 20 pairs and measure
+how far the observed pixels lie from those lines in each photograph.</p>
 </div>
 </div>
 </div>
@@ -8618,7 +9017,7 @@ $$</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [14]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [15]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">constrain_fundamental_matrix</span><span class="p">(</span><span class="n">f</span><span class="p">):</span>
@@ -8647,10 +9046,12 @@ $$</p>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"Fundamental matrix in pixel coordinates"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">F</span><span class="p">)</span>
 
-<span class="n">error_right</span> <span class="o">=</span> <span class="n">point_line_distances</span><span class="p">(</span><span class="n">pts2d_right</span><span class="p">,</span> <span class="n">F</span> <span class="o">@</span> <span class="n">pts2d_left</span><span class="p">)</span>
-<span class="n">error_left</span> <span class="o">=</span> <span class="n">point_line_distances</span><span class="p">(</span><span class="n">pts2d_left</span><span class="p">,</span> <span class="n">F</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">pts2d_right</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Mean point-to-line distance, left = </span><span class="si">{</span><span class="n">error_left</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> px"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Mean point-to-line distance, right = </span><span class="si">{</span><span class="n">error_right</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> px"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Mean point-to-line distance (px)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Estimate          Left    Right"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">matrix</span> <span class="ow">in</span> <span class="p">[(</span><span class="s2">"Calibration"</span><span class="p">,</span> <span class="n">F_camera</span><span class="p">),</span> <span class="p">(</span><span class="s2">"Eight-point"</span><span class="p">,</span> <span class="n">F</span><span class="p">)]:</span>
+    <span class="n">error_left</span> <span class="o">=</span> <span class="n">point_line_distances</span><span class="p">(</span><span class="n">pts2d_left</span><span class="p">,</span> <span class="n">matrix</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">pts2d_right</span><span class="p">)</span>
+    <span class="n">error_right</span> <span class="o">=</span> <span class="n">point_line_distances</span><span class="p">(</span><span class="n">pts2d_right</span><span class="p">,</span> <span class="n">matrix</span> <span class="o">@</span> <span class="n">pts2d_left</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">&lt;15</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">error_left</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">:</span><span class="s2">6.3f</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">error_right</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">:</span><span class="s2">6.3f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -8667,8 +9068,10 @@ $$</p>
 [[-1.35187922e-07  1.85402375e-06 -4.63400019e-04]
  [ 1.28179467e-06 -3.15513089e-07  3.72713590e-03]
  [-2.71248547e-05 -5.12276341e-03  1.19199548e-01]]
-Mean point-to-line distance, left = 0.647 px
-Mean point-to-line distance, right = 0.618 px
+Mean point-to-line distance (px)
+Estimate          Left    Right
+Calibration      0.610    0.580
+Eight-point      0.647    0.618
 </pre>
 </div>
 </div>
@@ -8681,13 +9084,30 @@ Mean point-to-line distance, right = 0.618 px
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="4.4-Visualizing-epipolar-lines">4.4 Visualizing epipolar lines<a class="anchor-link" href="#4.4-Visualizing-epipolar-lines">¶</a></h3><p>Compare the line estimated from image matches with the four candidate
-projections from Section 3. Those projections lie exactly on the line from
-the calibrated cameras. The independently estimated $F$ can give a slightly
-different line because both estimates use noisy measurements.</p>
-<p>For clarity, the figures show seven of the 20 matches. Each circle marks a
-measured point. The line of the same color comes from its partner in the
-other image. We use the same markers again after rectification.</p>
+<h3 id="4.4-Visualizing-epipolar-lines">4.4 Visualizing epipolar lines<a class="anchor-link" href="#4.4-Visualizing-epipolar-lines">¶</a></h3><p>In the right image, the mean distance to the predicted line is $0.580$
+pixels for calibration and $0.618$ for the eight-point fit. Both use
+the same 20 markers. Why do the lines differ at all?
+Calibration fits the projections of known 3D points in each image.
+The eight-point algorithm fits the epipolar constraints directly to
+the measured pixel pairs. With noisy measurements, these two fits can
+give slightly different answers.</p>
+<p>Return to $(602,187)$. Multiplying $F$ by $(602,187,1)^T$ gives three
+line coefficients $(a,b,c)$. For this line $b\ne0$, so we can solve
+$au_R+bv_R+c=0$ for the row at any proposed column.</p>
+<p>$$
+v_R=-\frac{a u_R+c}{b}\approx 0.04462\,u_R+192.60.
+$$</p>
+<p>At the measured column $u_R=447$, the calibrated line predicts row
+$212.89$ and the eight-point line predicts $212.54$ using the unrounded
+coefficients. Both are close to the measured row $213$. We supplied the
+column ourselves. <strong>The line alone cannot tell us which column to choose.</strong></p>
+<p>Now repeat the four-depth check from Section 4.1 using the eight-point
+estimate. As we move along the calibrated line, even a small difference
+in slope can change the distance to the fitted line.</p>
+<p>The plots show seven of the 20 pairs. Pick a circle on the left and find
+the line of the same color on the right. The circle on the right marks
+the measured match. Reading the colors in the opposite direction shows
+what $F^T$ does.</p>
 </div>
 </div>
 </div>
@@ -8696,10 +9116,15 @@ other image. We use the same markers again after rectification.</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [15]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [16]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">line_from_F</span> <span class="o">=</span> <span class="n">F</span> <span class="o">@</span> <span class="n">pixel_left</span>
+<span class="n">u_right</span> <span class="o">=</span> <span class="n">pts2d_right</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">)</span> <span class="ow">in</span> <span class="p">[(</span><span class="s2">"Calibration"</span><span class="p">,</span> <span class="n">camera_line</span><span class="p">),</span> <span class="p">(</span><span class="s2">"Eight-point"</span><span class="p">,</span> <span class="n">line_from_F</span><span class="p">)]:</span>
+    <span class="n">predicted_row</span> <span class="o">=</span> <span class="o">-</span><span class="p">(</span><span class="n">a</span> <span class="o">*</span> <span class="n">u_right</span> <span class="o">+</span> <span class="n">c</span><span class="p">)</span> <span class="o">/</span> <span class="n">b</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> predicts row </span><span class="si">{</span><span class="n">predicted_row</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> at column </span><span class="si">{</span><span class="n">u_right</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
 <span class="n">ray_errors</span> <span class="o">=</span> <span class="n">point_line_distances</span><span class="p">(</span><span class="n">samples_h</span><span class="p">,</span> <span class="n">line_from_F</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">])</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"Distances from the four projected samples to the line from F (px)"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ray_errors</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
@@ -8743,7 +9168,9 @@ other image. We use the same markers again after rectification.</p>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Distances from the four projected samples to the line from F (px)
+<pre>Calibration predicts row 212.89 at column 447
+Eight-point predicts row 212.54 at column 447
+Distances from the four projected samples to the line from F (px)
 [2.513 1.65  0.628 0.334]
 </pre>
 </div>
@@ -8758,6 +9185,10 @@ other image. We use the same markers again after rectification.</p>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><img alt="Epipolar lines in the original left and right images" src="images/epipolar.png"/></p>
+<p>Follow the orange pair, our last marker. Its left and right rows are 187
+and 213. Searching along row 187 of the right photograph would miss it
+by 26 pixels. Can we change image coordinates so the corresponding lines
+share a row?</p>
 </div>
 </div>
 </div>
@@ -8768,19 +9199,36 @@ other image. We use the same markers again after rectification.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="5.-Stereo-Image-Rectification">5. Stereo Image Rectification<a class="anchor-link" href="#5.-Stereo-Image-Rectification">¶</a></h2><p>The slanted lines in the two photographs make a correspondence search awkward.
-We want two homographies, $H_1$ for the left image and $H_2$ for the right,
-that turn corresponding epipolar lines into horizontal lines at the same
-height. Then we can search along a row. This is <strong>uncalibrated rectification</strong>
-using the method in MVG Section 11.12.</p>
-<h3 id="5.1-Computing-epipoles">5.1 Computing epipoles<a class="anchor-link" href="#5.1-Computing-epipoles">¶</a></h3><p>The epipole in each image is the projection of the other camera center.
-Every epipolar line in that image passes through it.</p>
+<h2 id="5.-Stereo-Image-Rectification">5. Stereo Image Rectification<a class="anchor-link" href="#5.-Stereo-Image-Rectification">¶</a></h2><p>A <strong>homography</strong> is an invertible $3\times3$ transformation of image
+coordinates, $\mathbf x_{\mathrm{new}}\sim H\mathbf x$. It maps lines to
+lines and preserves which points lie on which lines. It can change
+lengths, angles and the apparent shape of objects.</p>
+<p>For <strong>stereo rectification</strong> we need two things. The lines must become
+horizontal, and corresponding lines must land at the <strong>same height</strong>.
+Rotating a photograph can level one line, but lines that meet at a
+finite point will still meet after a rotation.</p>
+<p>We will use the uncalibrated method in MVG Section 11.12. The inputs are
+the eight-point estimate <code>F</code> and the image matches. The construction
+proceeds in three steps.</p>
+<ol>
+<li>Find the common intersection of the epipolar lines in each image.</li>
+<li>Choose a right homography $H_2$ that makes its lines horizontal.</li>
+<li>Build the left homography $H_1$ using $H_2$ so that the two images
+agree on which row belongs to each corresponding pair of lines.</li>
+</ol>
+<h3 id="5.1-Computing-epipoles">5.1 Computing epipoles<a class="anchor-link" href="#5.1-Computing-epipoles">¶</a></h3><p>In Section 4.1 we identified the right epipole $e_2$ by projecting the
+left camera center. We can also find it directly from $F$. Since $e_2$
+lies on every right line, $e_2^T F\mathbf x_L=0$ for every $\mathbf x_L$.
+Thus $e_2^T F=0$. Exchanging left and right gives the other epipole $e_1$.</p>
 <p>$$
-F e_1=0,\qquad F^T e_2=0.
+\underbrace{F e_1=0}_{\text{left epipole}},\qquad
+\underbrace{F^T e_2=0}_{\text{right epipole}}.
 $$</p>
-<p>The last right singular vector of $F$ gives $e_1$. Applying the same calculation
-to $F^T$ gives $e_2$. We keep both as homogeneous vectors, since an epipole at
-infinity has last coordinate zero.</p>
+<p>Rank two leaves exactly one null direction on each side. In the SVD
+$F=U_F\Sigma V^T$, $e_1$ is the last column of $V$, returned as <code>Vt[-1]</code>.
+Calling the same function on $F^T$ gives $e_2$. We keep both vectors
+homogeneous and divide by the last coordinate only when displaying a
+finite point.</p>
 </div>
 </div>
 </div>
@@ -8789,7 +9237,7 @@ infinity has last coordinate zero.</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [16]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [17]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">compute_epipole</span><span class="p">(</span><span class="n">fundamental_matrix</span><span class="p">):</span>
@@ -8801,7 +9249,11 @@ infinity has last coordinate zero.</p>
 <span class="n">e2</span> <span class="o">=</span> <span class="n">compute_epipole</span><span class="p">(</span><span class="n">F</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
 <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_allclose</span><span class="p">(</span><span class="n">F</span> <span class="o">@</span> <span class="n">e1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">)</span>
 <span class="n">np</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_allclose</span><span class="p">(</span><span class="n">F</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">e2</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">e</span> <span class="ow">in</span> <span class="p">[(</span><span class="s2">"Left"</span><span class="p">,</span> <span class="n">e1</span><span class="p">),</span> <span class="p">(</span><span class="s2">"Right"</span><span class="p">,</span> <span class="n">e2</span><span class="p">)]:</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">e</span> <span class="ow">in</span> <span class="p">[</span>
+    <span class="p">(</span><span class="s2">"Left (eight-point)"</span><span class="p">,</span> <span class="n">e1</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">"Right (eight-point)"</span><span class="p">,</span> <span class="n">e2</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">"Right (calibration)"</span><span class="p">,</span> <span class="n">e2_camera</span><span class="p">),</span>
+<span class="p">]:</span>
     <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">e</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="mi">0</span><span class="p">):</span>
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> epipole at infinity in direction"</span><span class="p">,</span> <span class="n">e</span><span class="p">[:</span><span class="mi">2</span><span class="p">])</span>
     <span class="k">else</span><span class="p">:</span>
@@ -8818,8 +9270,9 @@ infinity has last coordinate zero.</p>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Left epipole in pixels [-2898.24    38.61]
-Right epipole in pixels [2817.22  318.29]
+<pre>Left (eight-point) epipole in pixels [-2898.24    38.61]
+Right (eight-point) epipole in pixels [2817.22  318.29]
+Right (calibration) epipole in pixels [3043.78  315.55]
 </pre>
 </div>
 </div>
@@ -8832,18 +9285,41 @@ Right epipole in pixels [2817.22  318.29]
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="5.2-Mapping-epipoles-to-infinity">5.2 Mapping epipoles to infinity<a class="anchor-link" href="#5.2-Mapping-epipoles-to-infinity">¶</a></h3><p>Horizontal parallel lines meet at the point $(1,0,0)^T$ at infinity.
-Choose $H_2$ to send $e_2$ there. First translate the image center to the
-origin with $T$. Rotate the centered epipole $(x,y,w)^T$ onto the horizontal
-axis with $R$, giving $(r,0,w)^T$. Finally, $G$ makes its last coordinate
-zero. Undo the translation to keep the image center fixed.</p>
+<h3 id="5.2-Mapping-epipoles-to-infinity">5.2 Mapping epipoles to infinity<a class="anchor-link" href="#5.2-Mapping-epipoles-to-infinity">¶</a></h3><p>The two estimates of the right epipole are near $(2817,318)$ and
+$(3044,316)$. Both lie well outside the 1072-pixel-wide photograph.
+Lines that nearly agree inside the image can intersect at quite different
+locations when extended that far. We will use the first epipole because
+it belongs to the same <code>F</code> that defines the lines we are rectifying.</p>
+<p>Imagine pushing that intersection farther and farther to the right.
+In the limit the lines become parallel.</p>
+<p><strong>Why aim for $(1,0,0)^T$?</strong> Every horizontal row $v=k$ has line
+coefficients $(0,1,-k)^T$. All these lines contain $(1,0,0)^T$ because
+their dot product with it is zero. Conversely, any finite line
+$(a,b,c)^T$ passing through that point has $a=0$, so its equation is
+$bv+c=0$, a horizontal row. The last coordinate of $(1,0,0)^T$ is zero.
+This is how we represent the horizontal direction as a point at infinity.</p>
+<p>To send $e_2$ there, <code>select_homography</code> composes four operations.
+Here $T$ and $R$ act in the <strong>image plane</strong>.</p>
+<ol>
+<li>Translate the image center to the origin with $T$. Write
+$Te_2=(x,y,w)^T$.</li>
+<li>Rotate this vector onto the horizontal axis with $R$, giving
+$(r,0,w)^T$. We choose $|r|=\sqrt{x^2+y^2}$ with the sign of $x$
+so the rotation need not turn the image upside down.</li>
+<li>Choose the last row of $G$ so the epipole's new last coordinate
+is $(-w/r)r+w=0$.</li>
+<li>Translate back with $T^{-1}$. A translation leaves points with last
+coordinate zero unchanged.</li>
+</ol>
 <p>$$
 G=\begin{bmatrix}1&amp;0&amp;0\\0&amp;1&amp;0\\-w/r&amp;0&amp;1\end{bmatrix},
 \qquad H_2=T^{-1}GRT.
 $$</p>
-<p>When $w=0$, $G$ is already the identity. Choosing the sign of $r$ to match
-$x$ avoids turning the image upside down. This construction works well for
-the off-image epipoles in this example.</p>
+<p><strong>Why center the image first?</strong> After the rotation, $G$ divides the
+coordinates of a finite point $(u,v)$ by $1-(w/r)u$. Near the origin the
+denominator is close to 1, so the warp looks locally like a rotation about
+the image center. Farther away the scale can change considerably. If the
+epipole was already at infinity, $w=0$ and $G$ is simply the identity.</p>
 </div>
 </div>
 </div>
@@ -8852,7 +9328,7 @@ the off-image epipoles in this example.</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [17]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [18]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">select_homography</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">epipole</span><span class="p">):</span>
@@ -8878,23 +9354,56 @@ the off-image epipoles in this example.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="5.3-Computing-matching-homographies">5.3 Computing matching homographies<a class="anchor-link" href="#5.3-Computing-matching-homographies">¶</a></h3><p>We need a mapping $M$ that sends a left point to <strong>some point</strong> on its right
-epipolar line. Write $[e_2]_\times$ for the matrix that takes the cross
-product with $e_2$. A suitable choice is</p>
+<h3 id="5.3-Computing-matching-homographies">5.3 Computing matching homographies<a class="anchor-link" href="#5.3-Computing-matching-homographies">¶</a></h3><p>We could repeat the previous construction independently on the left.
+Both sets of lines would then be horizontal, but row 200 on the left
+might correspond to row 230 on the right. How do we make the left warp
+use the row already chosen by $H_2$?</p>
+<p><strong>First, put the left point on the correct right line.</strong> For a left point
+$\mathbf x_L$, let $\ell=F\mathbf x_L$. We want an invertible matrix $M$
+such that $M\mathbf x_L$ lies <em>anywhere</em> on $\ell$. For an exact match,
+$\mathbf x_R$ also lies on $\ell$. Applying $H_2$ to both points then puts
+$H_2M\mathbf x_L$ and $H_2\mathbf x_R$ on the same horizontal line. This
+is the idea behind MVG Section 11.12.2.</p>
+<p>The vector $e_2\times\ell$ is orthogonal to $\ell$, so it represents a
+point on the line. Unfortunately $[e_2]_\times F$ sends $e_1$ to zero
+because $Fe_1=0$. We cannot invert it to warp an image.</p>
+<p>We have another point on every line, the epipole $e_2$. Adding a multiple
+of it preserves the line equation. Choose the multiplier to be linear in
+$\mathbf x_L$ so we can still express the mapping as a matrix.</p>
 <p>$$
-M=[e_2]_\times F+e_2 v^T.
+\begin{aligned}
+M\mathbf x_L &amp;= e_2\times\ell + e_2(\mathbf v^T\mathbf x_L),\\
+M &amp;= [e_2]_\times F + e_2\mathbf v^T.
+\end{aligned}
 $$</p>
-<p>The first term has rank two. The second adds a multiple of the epipole to
-each mapped point, keeping it on the same line. Choosing $v=e_1$ guarantees
-$v^T e_1 \ne 0$, making $M$ invertible for rank-two $F$.</p>
-<p>Now $H_2M$ puts the left points on the correct scanlines under the model.
-We still have freedom to change their horizontal positions. Fit the first
-row of $H_A$ by least squares to reduce the horizontal distances between
-matches, keeping their vertical coordinates fixed.</p>
+<p>The first term of $M$ has rank two and its outputs are perpendicular to
+$e_2$. Setting $\mathbf v=e_1$ sends the missing direction $e_1$ to
+$e_2(e_1^T e_1)$, a nonzero vector along $e_2$. This supplies the third
+independent direction. In the code, <code>skew_e2</code> implements the cross product,
+<code>np.outer(e2, e1)</code> supplies the extra term and <code>H0 = H2 @ M</code> gives the
+initial left warp.</p>
+<p><strong>Then adjust the horizontal positions.</strong> After dividing by the last
+coordinate, call the two warped points $(p_i,q_i)$ on the left and
+$(u'_i,v'_i)$ on the right. We can still change the left column without
+changing its row.</p>
 <p>$$
 H_A=\begin{bmatrix}a&amp;b&amp;c\\0&amp;1&amp;0\\0&amp;0&amp;1\end{bmatrix},
-\qquad H_1=H_A H_2 M.
+\qquad
+H_A\begin{bmatrix}p_i\\q_i\\1\end{bmatrix}
+=\begin{bmatrix}a p_i+b q_i+c\\q_i\\1\end{bmatrix}.
 $$</p>
+<p>Choose $a,b,c$ to minimize the sum of squared distances between the
+warped matches.</p>
+<p>$$
+\min_{a,b,c}\sum_i\left[
+(a p_i+b q_i+c-u'_i)^2 + (q_i-v'_i)^2
+\right].
+$$</p>
+<p>The vertical term stays constant as $a,b,c$ vary, even if a measurement
+is a little off its line. This leaves one linear least-squares equation
+per pair, $a p_i+b q_i+c\approx u'_i$. That is why <code>np.linalg.lstsq</code>
+takes rows $(p_i,q_i,1)$ from <code>mapped_left.T</code> and only the first row of
+<code>mapped_right</code>. The final left homography is $H_1=H_A H_2 M$.</p>
 </div>
 </div>
 </div>
@@ -8903,7 +9412,7 @@ $$</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [18]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [19]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">compute_matching_projective_transformation</span><span class="p">(</span><span class="n">f_mat</span><span class="p">,</span> <span class="n">right_img</span><span class="p">,</span> <span class="n">pts2d_left</span><span class="p">,</span> <span class="n">pts2d_right</span><span class="p">):</span>
@@ -8911,8 +9420,7 @@ $$</p>
     <span class="n">e2</span> <span class="o">=</span> <span class="n">compute_epipole</span><span class="p">(</span><span class="n">f_mat</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
     <span class="n">H2</span> <span class="o">=</span> <span class="n">select_homography</span><span class="p">(</span><span class="n">right_img</span><span class="p">,</span> <span class="n">e2</span><span class="p">)</span>
 
-    <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">e2</span>
-    <span class="n">skew_e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="n">w</span><span class="p">,</span> <span class="n">y</span><span class="p">],</span> <span class="p">[</span><span class="n">w</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="n">x</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="n">y</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
+    <span class="n">skew_e2</span> <span class="o">=</span> <span class="n">cross_product_matrix</span><span class="p">(</span><span class="n">e2</span><span class="p">)</span>
     <span class="n">M</span> <span class="o">=</span> <span class="n">skew_e2</span> <span class="o">@</span> <span class="n">f_mat</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">outer</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">e1</span><span class="p">)</span>
     <span class="n">H0</span> <span class="o">=</span> <span class="n">H2</span> <span class="o">@</span> <span class="n">M</span>
 
@@ -8938,18 +9446,29 @@ $$</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="5.4-Warping-stereo-images">5.4 Warping stereo images<a class="anchor-link" href="#5.4-Warping-stereo-images">¶</a></h3><p>Map each point forward with its homography, dividing by the last coordinate
-to recover pixels. For image resampling, work backwards. Each output pixel
-uses the inverse homography to find the source location to interpolate.</p>
-<p>The epipolar constraint also changes coordinates. Substituting
-$\mathbf x_L\sim H_1^{-1}\mathbf x_{L,\mathrm{rect}}$ and
-$\mathbf x_R\sim H_2^{-1}\mathbf x_{R,\mathrm{rect}}$ into
-$\mathbf x_R^T F\mathbf x_L=0$ gives</p>
+<h3 id="5.4-Warping-stereo-images">5.4 Warping stereo images<a class="anchor-link" href="#5.4-Warping-stereo-images">¶</a></h3><p>We now have a homography for each photograph. There are three related
+coordinate changes in the next cell.</p>
+<p><strong>Where does a marker go?</strong> Apply the forward map
+$\mathbf x_{\mathrm{rect}}\sim H\mathbf x$ and divide by the last
+coordinate. This gives its new location, which can fall between pixels.</p>
+<p><strong>What color belongs at an output pixel?</strong> If we pushed each input pixel
+forward and rounded its destination, several could land in one place
+while other pixels were skipped. To avoid those holes, <code>warp</code> visits
+every output pixel and maps it <strong>backwards</strong> through $H^{-1}$. It then
+interpolates the color from the surrounding input pixels.</p>
+<p><strong>Where do we draw the lines?</strong> We already have a fitted $F$. We can
+express that same geometry in the new coordinates without fitting again.
+Substitute $\mathbf x_L\sim H_1^{-1}\mathbf x_{L,\mathrm{rect}}$ and
+$\mathbf x_R\sim H_2^{-1}\mathbf x_{R,\mathrm{rect}}$ into the original
+epipolar constraint.</p>
 <p>$$
-F_{\mathrm{rect}}=H_2^{-T} F H_1^{-1}.
+\mathbf x_{R,\mathrm{rect}}^T
+\underbrace{H_2^{-T} F H_1^{-1}}_{F_{\mathrm{rect}}}
+\mathbf x_{L,\mathrm{rect}}=0.
 $$</p>
-<p>This preserves the estimated geometry exactly. We can use it directly
-to draw the transformed lines.</p>
+<p>Here $H_2^{-T}$ means $(H_2^{-1})^T$. The transpose appears for the same
+reason as in Section 4.3. The right point sits on the left of the scalar
+product.</p>
 </div>
 </div>
 </div>
@@ -8958,7 +9477,7 @@ to draw the transformed lines.</p>
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [19]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [20]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">transform_points</span><span class="p">(</span><span class="n">H</span><span class="p">,</span> <span class="n">points</span><span class="p">):</span>
@@ -8995,6 +9514,61 @@ to draw the transformed lines.</p>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><img alt="Epipolar lines in the rectified left and right images" src="images/rectified.png"/></p>
+<p>Find the orange circles again. Applying $H_1$ and $H_2$ to the original
+measurements gives the following coordinates in pixels.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Left pixel</th>
+<th>Right pixel</th>
+<th>Absolute row difference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original</td>
+<td>$(602,187)$</td>
+<td>$(447,213)$</td>
+<td>$26$</td>
+</tr>
+<tr>
+<td>Rectified</td>
+<td>$(506.04,216.39)$</td>
+<td>$(452.54,216.83)$</td>
+<td>$0.44$</td>
+</tr>
+</tbody>
+</table>
+<p>We define <strong>signed horizontal disparity</strong> as $\Delta u=u_L-u_R$ in
+the rectified images. For our marker, $\Delta u=506.04-452.54=53.50$
+pixels using the rounded coordinates. A stereo matcher would have to
+find that horizontal offset.</p>
+<p><strong>Can we recover depth from these 53.5 pixels?</strong> Consider first a
+calibrated pair with parallel axes, zero skew, the same horizontal focal
+length $f$ in pixels and the same principal point. Let the right camera
+be a distance $B_{\mathrm{base}}$ to the right of the left camera.
+A point with left camera coordinates $(X_c,Y_c,Z_c)$ has right camera
+coordinates
+$(X_c-B_{\mathrm{base}},Y_c,Z_c)$. Applying the projection rule from
+Section 2 gives</p>
+<p>$$
+u_L=f\frac{X_c}{Z_c}+c_x,\qquad
+u_R=f\frac{X_c-B_{\mathrm{base}}}{Z_c}+c_x.
+$$</p>
+<p>Subtracting cancels $c_x$ and $X_c$, giving the familiar depth formula</p>
+<p>$$
+\Delta u=\frac{fB_{\mathrm{base}}}{Z_c}
+\quad\Longrightarrow\quad
+Z_c=\frac{fB_{\mathrm{base}}}{\Delta u}.
+$$</p>
+<p>Our <strong>uncalibrated</strong> warps leave us free to change the horizontal origin
+of either image. For example, adding 10 to $c$ in $H_A$ from Section 5.3
+moves every left point 10 pixels to the right. Our marker's disparity
+becomes $63.5$ pixels while its depth and both image rows stay unchanged.
+That freedom prevents us from using the formula directly with these
+warped coordinates. We can still use the original matched pixels and
+the calibrated cameras to recover depth by triangulation.</p>
 </div>
 </div>
 </div>
@@ -9005,15 +9579,24 @@ to draw the transformed lines.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="5.5-Evaluating-rectification-accuracy">5.5 Evaluating rectification accuracy<a class="anchor-link" href="#5.5-Evaluating-rectification-accuracy">¶</a></h3><p>Two checks answer different questions. First, does the transformed geometry
-enforce $v_L=v_R$? Up to scale we expect</p>
+<h3 id="5.5-Evaluating-rectification-accuracy">5.5 Evaluating rectification accuracy<a class="anchor-link" href="#5.5-Evaluating-rectification-accuracy">¶</a></h3><p>We can test the geometry and the measurements separately.</p>
+<p><strong>Does our model put corresponding points on the same row?</strong> Write the
+rectified coordinates as $(u_L,v_L)$ and $(u_R,v_R)$. We want the
+epipolar constraint to reduce to $v_L-v_R=0$. Multiplying out the
+following expression shows which entries of $F_{\mathrm{rect}}$ we need.</p>
 <p>$$
-F_{\mathrm{rect}}\sim
-\begin{bmatrix}0&amp;0&amp;0\\0&amp;0&amp;-1\\0&amp;1&amp;0\end{bmatrix}.
+\begin{bmatrix}u_R&amp;v_R&amp;1\end{bmatrix}
+\begin{bmatrix}0&amp;0&amp;0\\0&amp;0&amp;-1\\0&amp;1&amp;0\end{bmatrix}
+\begin{bmatrix}u_L\\v_L\\1\end{bmatrix}
+= v_L-v_R.
 $$</p>
-<p>Second, how closely do the <strong>measured</strong> points agree in height? Calculate
-$|v_L-v_R|$ for all 20 matches before and after the warp, including points
-that fall outside the displayed images. The measurements still contain error.</p>
+<p>Since the overall scale is arbitrary, the code divides <code>F_rect</code> by its
+entry at index <code>[2, 1]</code> before comparing it with this matrix.</p>
+<p><strong>How closely do the actual markers agree?</strong> A noisy point that misses
+its original epipolar line will still miss the transformed line. Measure
+$|v_L-v_R|$ for every pair before and after the warp. We include all 20
+pairs so that cropping cannot improve the score by dropping difficult
+points. Then we check how many pairs remain visible in both images.</p>
 </div>
 </div>
 </div>
@@ -9022,7 +9605,7 @@ that fall outside the displayed images. The measurements still contain error.</p
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [20]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [21]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">horizontal_F</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]])</span>
@@ -9046,6 +9629,13 @@ that fall outside the displayed images. The measurements still contain error.</p
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Outside the images (left, right) = </span><span class="si">{</span><span class="p">(</span><span class="o">~</span><span class="n">visible_left</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="p">(</span><span class="o">~</span><span class="n">visible_right</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="n">visible_pairs</span> <span class="o">=</span> <span class="p">(</span><span class="n">visible_left</span> <span class="o">&amp;</span> <span class="n">visible_right</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Matches visible in both images = </span><span class="si">{</span><span class="n">visible_pairs</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">after</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="c1"># Keep the sign to see which way we must search from each left pixel.</span>
+<span class="n">disparity</span> <span class="o">=</span> <span class="n">proj_pts2d_left</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">proj_pts2d_right</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">visible_disparity</span> <span class="o">=</span> <span class="n">disparity</span><span class="p">[</span><span class="n">visible_left</span> <span class="o">&amp;</span> <span class="n">visible_right</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Mean signed horizontal disparity over all pairs = </span><span class="si">{</span><span class="n">disparity</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> px"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Visible range = </span><span class="si">{</span><span class="n">visible_disparity</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> to </span><span class="si">{</span><span class="n">visible_disparity</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> px"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Visible matches with negative disparity = </span><span class="si">{</span><span class="p">(</span><span class="n">visible_disparity</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -9063,6 +9653,9 @@ Mean absolute vertical disparity after  = 0.639 px
 Largest remaining vertical disparity   = 1.962 px
 Outside the images (left, right) = 2, 1
 Matches visible in both images = 18 of 20
+Mean signed horizontal disparity over all pairs = 0.000 px
+Visible range = -238.22 to 167.94 px
+Visible matches with negative disparity = 6
 </pre>
 </div>
 </div>
@@ -9075,15 +9668,27 @@ Matches visible in both images = 18 of 20
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="5.6-Limitations-and-alternative-methods">5.6 Limitations and alternative methods<a class="anchor-link" href="#5.6-Limitations-and-alternative-methods">¶</a></h3><p>The average vertical mismatch drops from about 29.70 pixels to 0.64 pixels.
-Compare the whiteboard in the original and rectified left images. Its edges
-now slant sharply. Fitting the horizontal coordinates of the matches leaves
-room for considerable shear. The output canvas also keeps the original image
-size, so two left points and one right point fall outside it. Black borders
-show where an output pixel has no source image coverage.</p>
-<p>Row alignment, shape distortion and image coverage are separate concerns.
-A larger shared canvas can recover cropped content. To study how the choice
-of homographies affects distortion, see Charles Loop and Zhengyou Zhang,
+<h3 id="5.6-Limitations-and-alternative-methods">5.6 Limitations and alternative methods<a class="anchor-link" href="#5.6-Limitations-and-alternative-methods">¶</a></h3><p>The mean absolute vertical disparity falls from $29.70$ to about $0.64$
+pixels. The largest remaining difference is nearly $2$ pixels. For these
+measurements, searching a small band around the predicted row would allow
+for that error.</p>
+<p><strong>Which way should we search?</strong> The fit in Section 5.3 chose the
+horizontal offset $c$ to minimize the sum of squared disparities. A
+constant shift can always remove their mean, so the fitted disparities
+average to zero over all 20 pairs. Among the 18 visible pairs, six have
+$\Delta u&lt;0$. Their right matches lie to the <strong>right</strong> of the left
+pixel's column. A matcher for this pair should search in both directions.</p>
+<p>Compare the whiteboard in the original and rectified left images. Its
+edges now slant sharply. In Section 5.3 we allowed the horizontal position
+to change with the row through the term $b q_i$. This permits shear.
+Our objective penalized distances between matches and placed no penalty
+on how much the whiteboard changed shape.</p>
+<p>The output canvas also keeps the original image size. Two left points
+and one right point fall outside it, leaving 18 pairs visible in both
+images. A larger shared canvas can recover cropped content. Black borders
+indicate places where the inverse map leads outside the source photograph.</p>
+<p>For an alternative that explicitly considers distortion, see Charles
+Loop and Zhengyou Zhang,
 <a href="https://www.cvl.isy.liu.se/education/undergraduate/tsbb06/literature/Loop-Chang-CVPR1999.pdf">Computing Rectifying Homographies for Stereo Vision</a>
 (CVPR 1999).</p>
 </div>
@@ -9096,13 +9701,22 @@ of homographies affects distortion, see Charles Loop and Zhengyou Zhang,
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="6.-Conclusion">6. Conclusion<a class="anchor-link" href="#6.-Conclusion">¶</a></h2><p>We started with one left pixel and many possible depths. Calibration let us
-trace its 3D ray into the right image, where the candidates formed a line.
-The fundamental matrix recovered that constraint from 2D matches alone.
-Rectification turned the search along a slanted line into a search along a row.</p>
-<p>For this pair, a search in a narrow band around the predicted row can
-accommodate the remaining vertical mismatch. Choosing the correct match
-along that row is the next problem in stereo matching.</p>
+<h2 id="6.-Conclusion">6. Conclusion<a class="anchor-link" href="#6.-Conclusion">¶</a></h2><p>Where should we look for the marker at $(602,187)$? The answer depends
+on what we know.</p>
+<ul>
+<li><strong>Given its 3D position</strong>, the calibrated right camera $P_R$ predicts a
+pixel near $(446.75,213.19)$.</li>
+<li><strong>Given the left pixel and $F$</strong>, we expect the match to lie near an
+epipolar line. At column $447$ that line predicts row $212.54$, but
+the column itself is still unknown until we find the match.</li>
+<li><strong>After rectification</strong>, the left marker lies on row $216.39$. We can
+look along that row and its neighbors in the right image. The measured
+match is at $(452.54,216.83)$ in these new coordinates.</li>
+</ul>
+<p>Geometry has reduced the search to one dimension in the ideal case.
+Choosing the right location along that row requires comparing the image
+content around candidate matches. That is the next problem in stereo
+matching.</p>
 </div>
 </div>
 </div>
