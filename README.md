@@ -22,7 +22,7 @@ from scratch.
 
 ### Table of Contents
 
-#### [Images as Functions](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/00-Images_as_Functions/images_as_functions.html):
+#### [Images as Functions](https://lionlai1989.github.io/Introduction_to_Computer_Vision/00-Images_as_Functions/images_as_functions.html)
 
 Images are not just collections of pixel values; they can be represented as mathematical
 functions $f(x, y)$. This representation forms the foundation for various mathematical
@@ -37,7 +37,7 @@ standardization.
   <p style="font-size: 14px; color: #777;">Left: original image. Right: image after standardization. Can you explain that why it looks so gray?</p>
 </div>
 
-#### [Hough Transform](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/Hough_Transform/hough_transform.html):
+#### [Hough Transform](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Hough_Transform/hough_transform.html)
 
 The Hough Transform is a feature extraction technique used for identifying imperfect
 instances of objects within a specific class of shapes through a voting procedure. In
@@ -49,7 +49,7 @@ resulting in the image displayed below as the final outcome.
   <p style="font-size: 14px; color: #777;">Detecing lines and circles with Hough transform.</p>
 </div>
 
-#### [Window-based Stereo Matching](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/Window_based_Stereo_Matching/Window_based_Stereo_Matching.html):
+#### [Window-based Stereo Matching](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Window_based_Stereo_Matching/Window_based_Stereo_Matching.html)
 
 Stereo matching is a fundamental task in computer vision that aims to recover the depth
 information of a scene by comparing two or more images taken from slightly different
@@ -62,7 +62,7 @@ relies on the concept of matching corresponding image regions to estimate dispar
   <p style="font-size: 14px; color: #777;">Left: ground truth disparity. Right: disparity map generated with cosine similarity cost function.</p>
 </div>
 
-#### [Stereo Geometry](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/Stereo_Geometry/Stereo_Geometry.html):
+#### [Stereo Geometry](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Stereo_Geometry/Stereo_Geometry.html)
 
 Understanding multiple view geometry is a fundamental prerequisite for comprehending 3D
 computer vision. In this tutorial, I explore the construction of camera projection
@@ -81,7 +81,7 @@ consult the original source for a comprehensive review of the material.
   <p style="font-size: 14px; color: #777;">Rectification makes the epipolar lines horizontal. Across all 20 matches, the mean vertical mismatch drops from 29.70 to 0.64 pixels.</p>
 </div>
 
-#### [Particle Filter for Object Tracking](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/Particle_Filter_for_Object_Tracking/Particle_Filter_for_Object_Tracking.html):
+#### [Particle Filter for Object Tracking](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Particle_Filter_for_Object_Tracking/Particle_Filter_for_Object_Tracking.html)
 
 The extended and unscented Kalman filters struggle to handle scenarios involving
 multimodal probability distributions over the state. Particle filters, on the other
@@ -109,7 +109,7 @@ updated with the state of the optimal particle.
   </p>
 </div>
 
-#### [Reconstruction of 3D Models from Object Silhouettes](https://htmlpreview.github.io/?https://github.com/lionlai1989/Introduction_to_Computer_Vision/blob/master/Reconstruction_of_3D_Models_from_Object_Silhouettes/Reconstruction_of_3D_Models_from_Object_Silhouettes.html):
+#### [Reconstruction of 3D Models from Object Silhouettes](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Reconstruction_of_3D_Models_from_Object_Silhouettes/Reconstruction_of_3D_Models_from_Object_Silhouettes.html)
 
 The reconstruction of a 3D model of the renowned David statue is completed. My approach
 utilizes the volumetric-based Shape-from-Silhouette method, as shown in the image below.
@@ -123,16 +123,22 @@ effective in controlled environments, such as studio scenarios.
   <p style="font-size: 14px; color: #777;">Reconstruction of 3D model using shape-from-silhouette.</p>
 </div>
 
-#### [Dense Optical Flow with Gunnar Farnebäck's Algorithm](https://htmlpreview.github.io/?)
+#### [Dense Optical Flow with Gunnar Farnebäck's Algorithm](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Dense_Optical_Flow_Farneback/Dense_Optical_Flow_Farneback.html)
 
-Dense optical flow calculates the displacement vectors for every pixel between
-consecutive frames in a video. This method helps us to understand motion within videos
-by tracking the movement of pixels across frames. Its applications are in a variety of
-fields, including motion detection in surveillance videos and object tracking.
+Dense optical flow estimates how far each pixel appears to move horizontally and
+vertically from one frame to the next. Farnebäck's algorithm fits a quadratic
+surface to the brightness values in each small image patch. When a patch shifts,
+the coefficients of the surface change in a predictable way. The algorithm
+combines these changes over a neighborhood to estimate motion at its center.
 
 <div style="text-align:center">
-  <img src="./Dense_Optical_Flow_Farneback/images/snatch_comparison.gif" alt="A weightlifter performing a snatch alongside the color-coded dense optical flow">
-  <p style="font-size: 14px; color: #777;">Dense optical flow using Farnebäck's algorithm.</p>
+  <img src="./Dense_Optical_Flow_Farneback/images/snatch_comparison.gif"
+       alt="A weightlifter performing a snatch on the left and a color map of the estimated motion on the right"
+       width="100%">
+  <p style="font-size: 14px; color: #777;">
+    On the right, hue indicates motion direction. Watch for purple as the barbell
+    rises. Brighter colors indicate larger displacements within each frame pair.
+  </p>
 </div>
 
 #### [Sparse Optical Flow with the Kanade–Lucas–Tomasi (KLT) Tracker](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Sparse_Optical_Flow_Kanade_Lucas_Tomasi/Sparse_Optical_Flow_Kanade_Lucas_Tomasi.html)
@@ -193,15 +199,6 @@ select the kernel you just created in your virtual environment `venv_computer_vi
 ## Contributing
 
 Any feedback, comments, and questions about this repository are welcome.
-
-## Authors
-
-[@lionlai](https://github.com/lionlai1989)
-
-## Version History
-
--   0.0.1
-    -   Initial Release
 
 ## Acknowledgments
 
