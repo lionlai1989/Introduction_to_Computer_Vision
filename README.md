@@ -132,6 +132,18 @@ fields, including motion detection in surveillance videos and object tracking.
   <p style="font-size: 14px; color: #777;">Dense optical flow using Farnebäck's algorithm.</p>
 </div>
 
+#### [Sparse Optical Flow with the Kanade–Lucas–Tomasi (KLT) Tracker](https://lionlai1989.github.io/Introduction_to_Computer_Vision/Sparse_Optical_Flow_Kanade_Lucas_Tomasi/Sparse_Optical_Flow_Kanade_Lucas_Tomasi.html)
+
+Sparse optical flow estimates how selected points move between consecutive video
+frames. The KLT tracker follows each point by aligning a small patch of pixels
+around it. An image pyramid lets the tracker capture large movements at low
+resolution and refine each point's position at higher resolutions.
+
+<div style="text-align:center">
+  <img src="./Sparse_Optical_Flow_Kanade_Lucas_Tomasi/images/klt-preview.gif" alt="Three colored trails follow an airplane as it takes off" height="256">
+  <p style="font-size: 14px; color: #777;">KLT tracks points on the airplane's nose, landing gear, and tail.</p>
+</div>
+
 ## Getting Started
 
 All the results in Jupyter Notebook can be reproduced by following the instructions
