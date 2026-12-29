@@ -127,8 +127,7 @@ by tracking the movement of pixels across frames. Its applications are in a vari
 fields, including motion detection in surveillance videos and object tracking.
 
 <div style="text-align:center">
-  <img src="./Dense_Optical_Flow_Farneback/images/snatch.gif" height="256">
-  <img src="./Dense_Optical_Flow_Farneback/images/snatch_optical_flow.gif" height="256">
+  <img src="./Dense_Optical_Flow_Farneback/images/snatch_comparison.gif" alt="A weightlifter performing a snatch alongside the color-coded dense optical flow">
   <p style="font-size: 14px; color: #777;">Dense optical flow using Farnebäck's algorithm.</p>
 </div>
 
