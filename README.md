@@ -99,7 +99,7 @@ observation noise decreases from 150 to 20. Importantly, the template is continu
 updated with the state of the optimal particle.
 
 <div style="text-align:center">
-  <img src="./Particle_Filter_for_Object_Tracking/images/romney.gif">
+  <img src="./Particle_Filter_for_Object_Tracking/output/pres_debate_tracking.gif">
   <p style="font-size: 14px; color: #777;">Particle filter for tracking Mitt Romney's head position.</p>
 </div>
 
