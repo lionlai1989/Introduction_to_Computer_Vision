@@ -1,0 +1,16 @@
+# Scientific computing
+numpy
+scipy
+matplotlib
+
+# Image and video processing
+Pillow
+scikit-image
+imageio[ffmpeg]
+opencv-python
+
+# Utilities
+natsort
+
+# Interactive environment
+jupyterlab
